@@ -1,0 +1,459 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Gölge Avcısı: Koordinat İzleyici Pro</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Fredoka:wght@400;600;700&display=swap');
+        body { font-family: 'Fredoka', sans-serif; background-color: #020617; color: #f1f5f9; overflow-x: hidden; }
+        
+        .grid-container {
+            background-color: #0f172a;
+            background-image: 
+                linear-gradient(rgba(99, 102, 241, 0.1) 1px, transparent 1px), 
+                linear-gradient(90deg, rgba(99, 102, 241, 0.1) 1px, transparent 1px);
+            background-size: 40px 40px;
+            position: relative;
+            border: 4px solid #1e293b;
+            transition: all 0.8s cubic-bezier(0.4, 0, 0.2, 1);
+        }
+
+        /* Seviye Temaları */
+        .theme-lvl-1 { border-color: #6366f1; box-shadow: 0 0 20px rgba(99, 102, 241, 0.2); }
+        .theme-lvl-2 { border-color: #a855f7; box-shadow: 0 0 30px rgba(168, 85, 247, 0.3); }
+        .theme-lvl-3 { border-color: #ef4444; box-shadow: 0 0 40px rgba(239, 68, 68, 0.4); }
+
+        .axis { position: absolute; background: rgba(255, 255, 255, 0.4); z-index: 5; }
+        .axis-x { height: 2px; width: 100%; top: 50%; transform: translateY(-50%); }
+        .axis-y { width: 2px; height: 100%; left: 50%; transform: translateX(-50%); }
+        
+        .axis-label {
+            position: absolute;
+            font-size: 11px;
+            font-weight: 800;
+            color: #94a3b8;
+            pointer-events: none;
+            z-index: 10;
+        }
+
+        /* Hazine Gölgesi Tasarımı (Kritik Alan) */
+        .treasure { 
+            transition: all 0.5s cubic-bezier(0.175, 0.885, 0.32, 1.275); 
+            opacity: 0.06; /* %6 opaklık - Neredeyse görünmez bir gölge */
+            filter: blur(8px); /* Hafif bulanık parıltı */
+            z-index: 20;
+            transform: translate(-50%, -50%);
+        }
+
+        /* Hazine Bulunduğunda Oluşacak Efekt */
+        .found { 
+            opacity: 1 !important; 
+            filter: blur(0) !important; 
+            transform: translate(-50%, -50%) scale(2) !important; 
+            z-index: 100;
+            animation: treasurePop 0.5s ease-out;
+        }
+        @keyframes treasurePop {
+            0% { transform: translate(-50%, -50%) scale(1); opacity: 0; }
+            100% { transform: translate(-50%, -50%) scale(2); opacity: 1; }
+        }
+
+        .hunter {
+            position: absolute;
+            z-index: 50;
+            transition: all 0.6s cubic-bezier(0.34, 1.56, 0.64, 1);
+            transform: translate(-50%, -50%);
+        }
+
+        .heart { transition: all 0.3s ease; }
+        .level-up-anim { animation: levelPop 0.8s ease-out forwards; }
+        
+        @keyframes levelPop {
+            0% { transform: scale(0.5); opacity: 0; }
+            50% { transform: scale(1.1); opacity: 1; }
+            100% { transform: scale(1); opacity: 1; }
+        }
+
+        .shake { animation: shake 0.4s ease-in-out; }
+        @keyframes shake {
+            0%, 100% { transform: translateX(0); }
+            25% { transform: translateX(-5px); }
+            75% { transform: translateX(5px); }
+        }
+
+        /* Seviye 3: Hayalet (Pulse) Efekti */
+        .ghost-pulse { animation: ghost 2.5s infinite alternate; }
+        @keyframes ghost {
+            0%, 100% { opacity: 0.03; filter: blur(10px); }
+            50% { opacity: 0.09; filter: blur(6px); }
+        }
+    </style>
+</head>
+<body class="min-h-screen flex items-center justify-center p-4">
+
+    <div id="main-container" class="max-w-[1300px] w-full bg-slate-900 rounded-[3rem] border border-slate-800 shadow-2xl overflow-hidden relative">
+        
+        <div class="p-6 bg-slate-800/40 border-b border-slate-700 flex flex-wrap justify-between items-center gap-4">
+            <div class="flex items-center gap-4">
+                <div id="lvl-badge" class="bg-indigo-600 text-white px-4 py-1 rounded-full text-xs font-black uppercase tracking-widest transition-all duration-500">Seviye 1</div>
+                <h1 class="text-xl font-bold tracking-tight">Gölge Avcısı <span class="text-indigo-400">PRO</span></h1>
+            </div>
+
+            <div class="flex items-center gap-8">
+                <div id="lives-ui" class="flex gap-1">
+                    <span class="heart text-xl">❤️</span>
+                    <span class="heart text-xl">❤️</span>
+                    <span class="heart text-xl">❤️</span>
+                </div>
+                <div class="h-10 w-px bg-slate-700"></div>
+                <div class="text-right">
+                    <span id="progress-text" class="text-[10px] font-bold text-slate-500 uppercase block">İlerleme (0/5)</span>
+                    <div class="w-32 h-2 bg-slate-950 rounded-full mt-1 overflow-hidden border border-slate-800">
+                        <div id="progress-bar" class="h-full bg-indigo-500 transition-all duration-700" style="width: 0%"></div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="flex flex-col lg:flex-row">
+            <div class="w-full lg:w-80 p-8 border-r border-slate-800 space-y-6 bg-slate-900/50">
+                <div id="objective-card" class="bg-indigo-600 p-6 rounded-[2rem] shadow-lg transition-all duration-1000">
+                    <h2 class="text-[10px] font-black text-indigo-200 uppercase tracking-widest mb-1">GİZLİ SİNYAL</h2>
+                    <p id="target-coords" class="text-3xl font-black text-white font-mono tracking-tighter">(Gölge İzle)</p>
+                    <div id="difficulty-indicator" class="mt-3 flex items-center gap-2">
+                        <span id="diff-dot" class="w-2 h-2 rounded-full bg-green-400 animate-pulse"></span>
+                        <span id="diff-text" class="text-[10px] font-bold text-white/70 uppercase">Mod: Kılavuz Aktif</span>
+                    </div>
+                </div>
+
+                <div class="space-y-4">
+                    <div class="flex gap-3">
+                        <div class="flex-1">
+                            <label class="text-[10px] font-bold text-slate-500 uppercase ml-2 mb-1 block">X Ekseni</label>
+                            <input type="number" id="inX" class="w-full bg-slate-950 border border-slate-700 p-4 rounded-2xl text-xl font-bold text-white outline-none focus:border-indigo-500 text-center transition-colors" placeholder="0">
+                        </div>
+                        <div class="flex-1">
+                            <label class="text-[10px] font-bold text-slate-500 uppercase ml-2 mb-1 block">Y Ekseni</label>
+                            <input type="number" id="inY" class="w-full bg-slate-950 border border-slate-700 p-4 rounded-2xl text-xl font-bold text-white outline-none focus:border-indigo-500 text-center transition-colors" placeholder="0">
+                        </div>
+                    </div>
+                    <button onclick="checkPosition()" class="w-full bg-white text-slate-900 font-black py-5 rounded-2xl hover:scale-[1.02] active:scale-95 transition-all uppercase text-xs tracking-widest shadow-xl flex items-center justify-center gap-2">
+                        <span>Ateş Et</span>
+                        <span class="text-lg">🎯</span>
+                    </button>
+                </div>
+
+                <div id="hint-box" class="hidden p-4 bg-slate-950/50 rounded-2xl border border-slate-800 animate-pulse">
+                    <p id="hint-text" class="text-[11px] text-indigo-400 font-bold italic text-center uppercase tracking-tight"></p>
+                </div>
+            </div>
+
+            <div class="flex-1 p-8 flex items-center justify-center bg-slate-950/30">
+                <div id="grid" class="grid-container w-full aspect-square max-w-[480px] rounded-[3rem] overflow-hidden theme-lvl-1 relative">
+                    <div class="axis axis-x"></div>
+                    <div class="axis axis-y"></div>
+                    <div id="labels-layer" class="absolute inset-0 pointer-events-none"></div>
+
+                    <div id="treasure" class="treasure absolute w-14 h-14 flex items-center justify-center text-4xl" style="left:50%; top:50%;">💎</div>
+                    
+                    <div id="player" class="hunter" style="left:50%; top:50%;">
+                        <div class="relative">
+                            <div id="player-glow" class="absolute inset-0 bg-indigo-500 blur-xl opacity-40 animate-pulse"></div>
+                            <span id="player-emoji" class="text-4xl relative">🤠</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="w-full lg:w-80 p-8 border-l border-slate-800 bg-slate-900/50 flex flex-col gap-6">
+                <div id="info-panel" class="min-h-[220px]">
+                    <div id="empty-info" class="h-full flex flex-col items-center justify-center text-center p-6 border-2 border-dashed border-slate-800 rounded-[2.5rem]">
+                        <div class="text-5xl mb-4 opacity-20">📡</div>
+                        <p class="text-[10px] font-black text-slate-600 uppercase tracking-widest leading-tight">Navigasyon Analizi Bekleniyor...</p>
+                    </div>
+
+                    <div id="data-card" class="hidden info-card-active bg-slate-800/60 border border-slate-700 rounded-[2.5rem] p-6 shadow-xl relative overflow-hidden">
+                        <div id="card-icon" class="absolute -right-2 -top-2 text-6xl opacity-10 rotate-12">🛰️</div>
+                        <h3 class="text-indigo-400 text-[10px] font-black uppercase tracking-widest mb-3 text-center">Sinyal Raporu</h3>
+                        <div id="card-stats" class="space-y-3 mb-4"></div>
+                        <div id="edu-container" class="pt-4 border-t border-slate-700/50">
+                            <span class="text-[10px] font-bold text-amber-500 uppercase block mb-1">Eğitsel Not</span>
+                            <p id="edu-note" class="text-xs text-slate-400 leading-relaxed italic"></p>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="bg-slate-950/50 rounded-[2rem] border border-slate-800 p-5 space-y-4 overflow-y-auto max-h-[300px]">
+                    <h4 class="text-[10px] font-black text-slate-500 uppercase tracking-widest flex items-center gap-2">
+                        <span class="w-2 h-2 rounded-full bg-slate-700"></span> Koordinat Terimleri
+                    </h4>
+                    
+                    <div class="space-y-3">
+                        <div class="group">
+                            <span class="text-[11px] font-bold text-indigo-400 uppercase tracking-tighter">Orijin (0,0)</span>
+                            <p class="text-[11px] text-slate-500 leading-tight">Eksenlerin kesiştiği "başlangıç" noktasıdır.</p>
+                        </div>
+                        <div class="group">
+                            <span class="text-[11px] font-bold text-cyan-400 uppercase tracking-tighter">Apsis (X Ekseni)</span>
+                            <p class="text-[11px] text-slate-500 leading-tight">Yatay olan doğrudur. Sağa (+) sola (-) gidilir.</p>
+                        </div>
+                        <div class="group">
+                            <span class="text-[11px] font-bold text-purple-400 uppercase tracking-tighter">Ordinat (Y Ekseni)</span>
+                            <p class="text-[11px] text-slate-500 leading-tight">Dikey olan doğrudur. Yukarı (+) aşağı (-) gidilir.</p>
+                        </div>
+                        <div class="group">
+                            <span class="text-[11px] font-bold text-emerald-400 uppercase tracking-tighter">Koordinat (x, y)</span>
+                            <p class="text-[11px] text-slate-500 leading-tight">Bir noktanın düzlemdeki tam adresidir.</p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div id="lvl-modal" class="fixed inset-0 bg-slate-950/95 hidden items-center justify-center z-[100] backdrop-blur-xl">
+        <div class="text-center p-10 level-up-anim">
+            <div id="lvl-emoji" class="text-8xl mb-4">🌟</div>
+            <h2 id="lvl-up-title" class="text-6xl font-black text-white italic tracking-tighter">SEVİYE 2</h2>
+            <p id="lvl-up-desc" class="text-slate-400 text-xl mt-4 max-w-md mx-auto"></p>
+            <button onclick="closeLvlModal()" class="mt-10 bg-indigo-600 text-white px-12 py-5 rounded-2xl font-black text-lg hover:bg-indigo-500 transition-colors tracking-widest uppercase">Meydan Okumayı Kabul Et</button>
+        </div>
+    </div>
+
+    <script>
+        let currentLevel = 1;
+        let score = 0;
+        let mistakes = 0;
+        let targetX = 0, targetY = 0;
+        let gridLimit = 5;
+        let scale = 40; 
+
+        // Gelişmiş Bilgi Havuzu
+        const educationalFacts = [
+            "Orijin noktası (0,0), sistemin kalbidir ve her şey oradan başlar.",
+            "Koordinat sisteminde 4 ana bölge vardır. Her birinin işareti farklıdır.",
+            "X eksenine 'Apsis', Y eksenine 'Ordinat' denildiğini biliyor muydun?",
+            "1. Bölgede hem X hem Y pozitiftir. Tıpkı senin başarın gibi!",
+            "3. Bölge, orijinin sol-alt kısmıdır ve tüm sayılar negatiftir.",
+            "Coordinates (coordinates) are unique pairs of numbers that determine the exact position of a point on a plane.",
+            "René Descartes, modern koordinat sisteminin kurucusudur.",
+            "GPS cihazları konumunu belirlemek için devasa bir koordinat düzlemi kullanır.",
+            "Bir noktanın simetrisini bulmak için işaretlerini değiştirmek yeterlidir.",
+            "Eğim, bir doğrunun dikliğini koordinat düzleminde ifade eder."
+        ];
+
+        function initLevel() {
+            const grid = document.getElementById('grid');
+            const card = document.getElementById('objective-card');
+            const badge = document.getElementById('lvl-badge');
+            const diffText = document.getElementById('diff-text');
+            const diffDot = document.getElementById('diff-dot');
+            const playerGlow = document.getElementById('player-glow');
+            const treasure = document.getElementById('treasure');
+
+            if (currentLevel === 1) {
+                gridLimit = 5;
+                scale = 40;
+                grid.className = "grid-container w-full aspect-square max-w-[480px] rounded-[3rem] overflow-hidden theme-lvl-1 relative";
+                card.className = "bg-indigo-600 p-6 rounded-[2rem] shadow-lg transition-all duration-1000";
+                badge.className = "bg-indigo-600 text-white px-4 py-1 rounded-full text-xs font-black uppercase tracking-widest";
+                diffText.innerText = "Mod: Kılavuz Aktif";
+                diffDot.className = "w-2 h-2 rounded-full bg-green-400 animate-pulse";
+                treasure.style.opacity = "0.06"; // Seviye 1 gölge opaklığı
+            } else if (currentLevel === 2) {
+                gridLimit = 7;
+                scale = 32;
+                grid.className = "grid-container w-full aspect-square max-w-[480px] rounded-[3rem] overflow-hidden theme-lvl-2 relative";
+                card.className = "bg-purple-600 p-6 rounded-[2rem] shadow-lg transition-all duration-1000";
+                badge.className = "bg-purple-600 text-white px-4 py-1 rounded-full text-xs font-black uppercase tracking-widest";
+                diffText.innerText = "Mod: Sayılar Gizlendi";
+                diffDot.className = "w-2 h-2 rounded-full bg-purple-400 animate-pulse";
+                playerGlow.className = "absolute inset-0 bg-purple-500 blur-xl opacity-40 animate-pulse";
+                treasure.style.opacity = "0.04"; // Seviye 2 daha sönük gölge
+            } else {
+                gridLimit = 10;
+                scale = 22;
+                grid.className = "grid-container w-full aspect-square max-w-[480px] rounded-[3rem] overflow-hidden theme-lvl-3 relative";
+                card.className = "bg-red-600 p-6 rounded-[2rem] shadow-lg transition-all duration-1000";
+                badge.className = "bg-red-600 text-white px-4 py-1 rounded-full text-xs font-black uppercase tracking-widest";
+                diffText.innerText = "Mod: Hayalet Parıltı";
+                diffDot.className = "w-2 h-2 rounded-full bg-red-400 animate-pulse";
+                playerGlow.className = "absolute inset-0 bg-red-500 blur-xl opacity-40 animate-pulse";
+                treasure.classList.add('ghost-pulse'); // Seviye 3'te yanıp sönen parıltı
+            }
+
+            grid.style.backgroundSize = `${scale}px ${scale}px`;
+            createLabels();
+            spawnTreasure();
+        }
+
+        function createLabels() {
+            const layer = document.getElementById('labels-layer');
+            layer.innerHTML = "";
+            if (currentLevel >= 2) return;
+
+            for (let i = -gridLimit; i <= gridLimit; i++) {
+                if (i === 0) continue;
+                const xl = document.createElement('div');
+                xl.className = 'axis-label';
+                xl.style.left = `calc(50% + ${i * scale}px)`;
+                xl.style.top = 'calc(50% + 5px)';
+                xl.style.transform = 'translateX(-50%)';
+                xl.innerText = i;
+                layer.appendChild(xl);
+
+                const yl = document.createElement('div');
+                yl.className = 'axis-label';
+                yl.style.left = 'calc(50% - 18px)';
+                yl.style.top = `calc(50% - ${i * scale}px)`;
+                yl.style.transform = 'translateY(-50%)';
+                yl.innerText = i;
+                layer.appendChild(yl);
+            }
+        }
+
+        function spawnTreasure() {
+            targetX = Math.floor(Math.random() * (gridLimit * 2 + 1)) - gridLimit;
+            targetY = Math.floor(Math.random() * (gridLimit * 2 + 1)) - gridLimit;
+            
+            // Koordinatları metin olarak ASLA yazmıyoruz.
+            const t = document.getElementById('treasure');
+            t.classList.remove('found');
+            
+            // Gölgeyi grid üzerine yerleştir (Kullanıcı bunu sayarak bulacak)
+            t.style.left = `calc(50% + ${targetX * scale}px)`;
+            t.style.top = `calc(50% - ${targetY * scale}px)`;
+        }
+
+        function updateInfoCard(ux, uy, isCorrect) {
+            const empty = document.getElementById('empty-info');
+            const card = document.getElementById('data-card');
+            const stats = document.getElementById('card-stats');
+            const edu = document.getElementById('edu-note');
+            const eduLvl = document.getElementById('edu-lvl-text');
+            const eduContainer = document.getElementById('edu-container');
+
+            empty.classList.add('hidden');
+            card.classList.remove('hidden');
+
+            let region = "";
+            if (ux > 0 && uy > 0) region = "1. Bölge (+, +)";
+            else if (ux < 0 && uy > 0) region = "2. Bölge (-, +)";
+            else if (ux < 0 && uy < 0) region = "3. Bölge (-, -)";
+            else if (ux > 0 && uy < 0) region = "4. Bölge (+, -)";
+            else region = "Eksen Üzerinde";
+
+            stats.innerHTML = `
+                <div class="flex justify-between items-center bg-slate-950 p-3 rounded-2xl border border-slate-800">
+                    <span class="text-[9px] text-slate-500 font-bold uppercase">Ateşlenen Adres</span>
+                    <span class="font-mono text-indigo-400 font-bold text-sm">(${ux}, ${uy})</span>
+                </div>
+                <div class="flex justify-between items-center bg-slate-950 p-3 rounded-2xl border border-slate-800">
+                    <span class="text-[9px] text-slate-500 font-bold uppercase">Konum</span>
+                    <span class="text-white font-bold text-xs">${region}</span>
+                </div>
+            `;
+
+            if (isCorrect) {
+                // Hazine bulunduğunda bilgiyi güncelle
+                const factIndex = Math.min(score, educationalFacts.length - 1);
+                edu.innerText = educationalFacts[factIndex];
+                eduContainer.classList.add('edu-flash');
+                setTimeout(() => eduContainer.classList.remove('edu-flash'), 1500);
+            } else {
+                edu.innerText = `Sinyal başarısız. Gölgeyi daha dikkatli analiz et! Kareleri saymayı unutma.`;
+            }
+        }
+
+        function checkPosition() {
+            const inX = document.getElementById('inX');
+            const inY = document.getElementById('inY');
+            const ux = parseInt(inX.value);
+            const uy = parseInt(inY.value);
+            if(isNaN(ux) || isNaN(uy)) return;
+
+            const player = document.getElementById('player');
+            player.style.left = `calc(50% + ${ux * scale}px)`;
+            player.style.top = `calc(50% - ${uy * scale}px)`;
+
+            const isCorrect = (ux === targetX && uy === targetY);
+            updateInfoCard(ux, uy, isCorrect);
+
+            if(isCorrect) {
+                document.getElementById('treasure').classList.add('found');
+                score++;
+                
+                const prog = (score % 5) === 0 && score !== 0 ? 100 : (score % 5) * 20;
+                document.getElementById('progress-bar').style.width = `${prog}%`;
+                document.getElementById('progress-text').innerText = `İlerleme (${score % 5 || (score > 0 ? 5 : 0)}/5)`;
+                
+                if (mistakes > 0) mistakes--;
+                updateHearts();
+                
+                if (score % 5 === 0 && score !== 0) setTimeout(showLevelUp, 1000);
+                else setTimeout(spawnTreasure, 1500);
+                document.getElementById('hint-box').classList.add('hidden');
+                inX.value = ""; inY.value = "";
+            } else {
+                mistakes++;
+                updateHearts();
+                showHint(ux, uy);
+                document.getElementById('main-container').classList.add('shake');
+                setTimeout(() => document.getElementById('main-container').classList.remove('shake'), 400);
+                if (currentLevel >= 3) spawnTreasure();
+                if(mistakes >= 3) gameOver();
+            }
+        }
+
+        function showHint(ux, uy) {
+            const box = document.getElementById('hint-box');
+            const txt = document.getElementById('hint-text');
+            box.classList.remove('hidden');
+            let h = "Sinyal: ";
+            if (ux < targetX) h += "Sağa 👉 "; else if (ux > targetX) h += "Sola 👈 ";
+            if (uy < targetY) h += "Yukarı 👆 "; else if (uy > targetY) h += "Aşağı 👇 ";
+            txt.innerText = h;
+        }
+
+        function updateHearts() {
+            const hearts = document.querySelectorAll('.heart');
+            hearts.forEach((h, i) => { h.style.opacity = (i < (3 - mistakes)) ? "1" : "0.1"; });
+        }
+
+        function showLevelUp() {
+            const modal = document.getElementById('lvl-modal');
+            currentLevel++;
+            if (currentLevel === 2) {
+                document.getElementById('lvl-emoji').innerText = "👁️";
+                document.getElementById('lvl-up-title').innerText = "SEVİYE 2";
+                document.getElementById('lvl-up-desc').innerText = "Kılavuz sayılar gizlendi! Artık gölgeyi orijinden itibaren kareleri sayarak takip etmelisin.";
+            } else if (currentLevel === 3) {
+                document.getElementById('lvl-emoji').innerText = "👻";
+                document.getElementById('lvl-up-title').innerText = "SEVİYE 3";
+                document.getElementById('lvl-up-desc').innerText = "Hayalet Parıltı Modu! Gölge 2.5 saniyede bir hafifçe parlayıp söner. Her hatada kaçar!";
+            }
+            modal.style.display = 'flex';
+        }
+
+        function closeLvlModal() {
+            document.getElementById('lvl-modal').style.display = 'none';
+            initLevel();
+        }
+
+        function gameOver() {
+            const modal = document.getElementById('lvl-modal');
+            document.getElementById('lvl-emoji').innerText = "💥";
+            document.getElementById('lvl-up-title').innerText = "ENERJİ BİTTİ";
+            document.getElementById('lvl-up-desc').innerText = "Atış hakların tükendi. Matematik analizini güçlendirip tekrar dene!";
+            const btn = modal.querySelector('button');
+            btn.innerText = "YENİDEN BAŞLA";
+            btn.onclick = () => location.reload();
+            modal.style.display = 'flex';
+        }
+
+        window.onload = initLevel;
+    </script>
+</body>
+</html>
